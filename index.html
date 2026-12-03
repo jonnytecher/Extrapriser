@@ -1,0 +1,58 @@
+
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grön Deal – Vegetariska erbjudanden</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f7f1;color:#203326;margin:0}
+header{background:#246b43;color:white;padding:25px 16px;text-align:center}
+main{max-width:850px;margin:25px auto;padding:0 15px}
+h1{margin:0 0 8px}
+input,select{box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:8px;font-size:16px;width:100%;margin:7px 0}
+.note,.offer{background:white;border-radius:12px;padding:16px;margin:14px 0}
+.offer h3{margin:0 0 8px}
+.price{font-size:21px;font-weight:bold;color:#247342}
+.muted{color:#647268;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌱 Grön Deal</h1>
+<p>Veckans vegetariska erbjudanden</p>
+</header>
+<main>
+<div class="note">
+<strong>Välkommen!</strong>
+<p>Här samlas erbjudanden på vegetarisk mat. Mejeriprodukter och ägg är tillåtna. Produkter med osäkra ingredienser ska inte godkännas.</p>
+</div>
+<input id="search" placeholder="Sök efter vara..." oninput="showOffers()">
+<select id="category" onchange="showOffers()">
+<option value="">Alla kategorier</option>
+<option>Grönsaker</option>
+<option>Frukt</option>
+<option>Mejeri och ägg</option>
+<option>Vegetariskt</option>
+<option>Skafferi</option>
+</select>
+<div id="offers"></div>
+<p class="muted">Inga aktuella erbjudanden är inlagda ännu. Den här sidan hämtar inte automatiskt butikernas priser.</p>
+</main>
+<script>
+const offers = [];
+function showOffers(){
+ const search=document.getElementById("search").value.toLowerCase();
+ const category=document.getElementById("category").value;
+ const filtered=offers.filter(o=>
+  o.name.toLowerCase().includes(search) &&
+  (!category || o.category===category)
+ );
+ document.getElementById("offers").innerHTML=filtered.length
+ ? filtered.map(o=>`<div class="offer"><h3>${o.name}</h3><div class="price">${o.price}</div><p>${o.store}</p></div>`).join("")
+ : "<div class='note'>Inga erbjudanden att visa just nu.</div>";
+}
+showOffers();
+</script>
+</body>
+</html>
