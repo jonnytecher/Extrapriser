@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grön Deal – extrapriser</title>
+<style>
+:root{--green:#176b45;--pale:#edf6f0;--ink:#17231c;--muted:#637168;--line:#dce7df}
+*{box-sizing:border-box}body{margin:0;background:#f7faf8;color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--green);color:white;padding:28px 18px}header>div,main{max-width:1080px;margin:auto}
+h1{margin:0;font-size:clamp(2rem,5vw,3rem)}header p{margin:6px 0 0;opacity:.94}
+main{padding:22px 16px 56px}.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+input,select{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--ink)}
+input{flex:1;min-width:220px}.status{color:var(--muted);font-size:.92rem;margin:10px 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:14px}
+article{background:white;border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 2px 8px #173a2410}
+article h2{font-size:1.08rem;line-height:1.3;margin:8px 0}.store{font-size:.85rem;color:var(--muted)}
+.price{font-size:1.45rem;font-weight:750;color:var(--green)}.old{color:var(--muted);text-decoration:line-through;margin-left:8px;font-size:.95rem}
+.tag{display:inline-block;background:var(--pale);color:var(--green);padding:3px 8px;border-radius:20px;font-size:.78rem}
+.empty{padding:26px;border:1px dashed #b9cbbf;border-radius:12px;background:white;color:var(--muted)}
+.note{background:#fff8e8;border:1px solid #efdfb7;padding:13px;border-radius:10px;color:#604b1d;margin:16px 0}
+a{color:var(--green);font-weight:650}footer{margin-top:30px;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<header><div><h1>Grön Deal</h1><p>Veckans extrapriser på vegetabiliska och noggrant kontrollerade produkter.</p></div></header>
+<main>
+<div class="note"><strong>Viktigt:</strong> Den här filen kan visa och filtrera erbjudanden, men kan inte själv hämta butikernas reklamblad eller köra en veckovis bakgrundsuppdatering. En riktig datakälla måste anslutas för automatisk uppdatering. Inga påhittade erbjudanden visas.</div>
+<div class="bar">
+<input id="search" type="search" placeholder="Sök produkt eller butik…">
+<select id="store"><option value="">Alla butiker</option></select>
+<select id="sort"><option value="name">Sortera: namn</option><option value="price">Lägsta pris</option><option value="discount">Största rabatt</option></select>
+</div>
+<div class="status" id="status">Kontrollerar erbjudanden…</div>
+<div class="grid" id="offers"></div>
+<footer>Filtret är försiktigt och visar inte produkter med saknad ingredienslista eller misstänkta ingredienser. Det kan inte upptäcka odeklarerade processhjälpmedel. Kontrollera alltid aktuell förpackning och tillverkarinformation.</footer>
+</main>
+<script>
+/*
+  ENDA FILEN DU BEHÖVER LADDA UPP: index.html
+
+  För att lägga in erbjudanden manuellt: fyll på OFFERS nedan.
+  För automatisk uppdatering krävs en riktig extern feed/API.
+  När en sådan finns kan FEED_URL sättas till dess HTTPS-adress.
+  Feedens JSON-format ska vara: {"offers":[ ...samma fält som nedan... ]}
+*/
+const FEED_URL = ""; // Lämnas tom tills en verklig datakälla är ansluten.
+
+const OFFERS = [
+  // Exempel på format – inga exempelprodukter/priser är aktiverade:
+  // {store:"Willys", product:"Produktnamn", price:19.90, old_price:25.90,
+  //  ingredients:"havre, vatten, rapsolja, salt", valid_to:"2026-12-10",
+  //  url:"https://...", source:"Butikens erbjudande och ingredienslista"}
+];
+
+const FORBIDDEN = [
+  /\bvassle\b/i, /\bwhey\b/i, /\blöpe\b/i, /\brennet\b/i,
+  /\bgelatin(e)?\b/i, /\bister\b/i, /\blard\b/i, /\btalg\b/i, /\bflott\b/i,
+  /\bköttbuljong\b/i, /\bkycklingbuljong\b/i, /\bfiskbuljong\b/i,
+  /\bbetakaroten\b/i, /\bbeta.?karoten\b/i, /\be160a\b/i,
+  /\bkarmin\b/i, /\bkoschenill\b/i,
+  /\balkohol\b/i, /\betanol\b/i, /\bvin\b/i, /\böl\b/i, /\blikör\b/i,
+  /\brum\b/i, /\bwhisky\b/i, /\bvodka\b/i
+];
+const UNCERTAIN = [
+  /\be471\b/i, /\be472[a-f]?\b/i, /\be470[a-b]?\b/i, /\be570\b/i,
+  /\be322\b/i, /\blecitin\b/i, /\bmono.? och diglycerider\b/i,
+  /\barom(?:er|ämne)?\b/i, /\bprocesshjälpmedel\b/i, /\benzym(er)?\b/i,
+  /\bfärgämne(n)?\b/i, /\bstabiliseringsmedel\b/i, /\bvitamin\s*[a-z0-9]+\b/i
+];
+function assess(product){
+  const ing=String(product.ingredients||"").toLocaleLowerCase("sv").trim();
+  if(!ing) return {ok:false,why:"Ingredienslista saknas"};
+  for(const re of FORBIDDEN) if(re.test(ing)) return {ok:false,why:"Innehåller en ingrediens som inte accepteras"};
+  for(const re of UNCERTAIN) if(re.test(ing)) return {ok:false,why:"Innehåller ett ämne vars ursprung/process behöver kontrolleras"};
+  // Försiktig vitlista. Mjölk, ost, smör, grädde och ägg tillåts,
+  // men inte vassle. Okända ingrediensord stoppas.
+  const allowed = [
+    "vatten","socker","salt","mjölk","grädde","smör","ost","ägg","äggvita","äggula",
+    "vetemjöl","rågmjöl","havre","havregryn","majs","potatis","ris","vete","råg","korn",
+    "frön","solrosfrön","linfrön","sesamfrön","pumpakärnor","nötter","mandel","jordnötter",
+    "kakao","kakaomassa","kakaosmör","kaffe","te","jäst","surdeg","olivolja","rapsolja",
+    "solrosolja","kokosolja","palmolja","äpple","tomat","lök","vitlök","morot","paprika",
+    "ärta","ärtprotein","soja","sojaprotein","tofu","bönor","linser","kikärtor","pektin",
+    "agar","karragenan","guarkärnmjöl","xantangummi","majsstärkelse","stärkelse",
+    "glukossirap","maltodextrin","druvsocker","fruktos","fruktpuré","bär","frukt",
+    "grönsaker","kryddor","örter","svamp","alger","citronsaft","citronsyra","ättika",
+    "bakpulver","natriumbikarbonat","kalciumkarbonat","mineral","modifierad stärkelse"
+  ];
+  let rest=ing;
+  for(const term of allowed) rest=rest.replaceAll(term," ");
+  rest=rest.replace(/\be\d{3,4}[a-z]?\b/gi," ");
+  const ignore=["och","med","utan","kan","innehålla","spår","av","från","för","till","samt","ekologisk","ekologiskt","torkad","torkade","koncentrat","pulver","extrakt","naturlig","naturligt","färsk","fryst","kokt","rostad","malen","hackad"];
+  const unknown=(rest.match(/[a-zåäö]{3,}/gi)||[]).filter(w=>!ignore.includes(w));
+  if(unknown.length) return {ok:false,why:"Okända ingrediensord: "+[...new Set(unknown)].slice(0,5).join(", ")};
+  return {ok:true,why:"Ingredienslistan passerade den automatiska kontrollen"};
+}
+const today=new Date(); today.setHours(0,0,0,0);
+function isCurrent(x){
+  if(!x.valid_to) return false;
+  const end=new Date(x.valid_to+"T23:59:59");
+  if(Number.isNaN(end.getTime())||end<today) return false;
+  if(x.valid_from){const start=new Date(x.valid_from+"T00:00:00");if(!Number.isNaN(start.getTime())&&start>today)return false;}
+  return true;
+}
+function isSale(x){return Number(x.price)>0&&Number(x.old_price)>Number(x.price);}
+function money(n){return Number(n).toLocaleString("sv-SE",{style:"currency",currency:"SEK"});}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function discount(x){return (x.old_price-x.price)/x.old_price;}
+let approved=[];
+function render(){
+  const q=document.querySelector("#search").value.trim().toLocaleLowerCase("sv");
+  const st=document.querySelector("#store").value;
+  let rows=approved.filter(x=>(!st||x.store===st)&&(!q||(x.product+" "+x.store).toLocaleLowerCase("sv").includes(q)));
+  const sort=document.querySelector("#sort").value;
+  if(sort==="price") rows.sort((a,b)=>a.price-b.price);
+  if(sort==="discount") rows.sort((a,b)=>discount(b)-discount(a));
+  if(sort==="name") rows.sort((a,b)=>a.product.localeCompare(b.product,"sv"));
+  document.querySelector("#status").textContent=`Visar ${rows.length} godkända extrapriser.`;
+  document.querySelector("#offers").innerHTML=rows.length?rows.map(x=>`<article>
+    <span class="tag">${esc(x.store)}</span><h2>${esc(x.product)}</h2>
+    <div><span class="price">${money(x.price)}</span><span class="old">${money(x.old_price)}</span></div>
+    <p class="store">Gäller t.o.m. ${esc(x.valid_to)}</p>
+    ${x.url?`<p><a href="${esc(x.url)}" target="_blank" rel="noopener">Visa hos butiken</a></p>`:""}
+    <p class="store">${esc(x.source||"Källa ej angiven")}</p>
+  </article>`).join(""):'<div class="empty">Inga verifierade extrapriser finns tillgängliga just nu. Inga ordinarie priser eller osäkra produkter visas.</div>';
+}
+async function start(){
+  let input=OFFERS;
+  if(FEED_URL){
+    try{const r=await fetch(FEED_URL,{cache:"no-store"});if(!r.ok)throw Error("Feed svarade inte");const d=await r.json();input=d.offers||[];}
+    catch(e){document.querySelector("#status").textContent="Kunde inte hämta den externa datakällan: "+e.message;input=[];}
+  }
+  approved=input.filter(x=>isCurrent(x)&&isSale(x)&&assess(x).ok&&x.store&&x.product&&x.ingredients);
+  const stores=[...new Set(approved.map(x=>x.store))].sort((a,b)=>a.localeCompare(b,"sv"));
+  for(const s of stores){const o=document.createElement("option");o.value=s;o.textContent=s;document.querySelector("#store").append(o);}
+  render();
+}
+["search","store","sort"].forEach(id=>document.querySelector("#"+id).addEventListener("input",render));
+start();
+</script>
+</body>
+</html>
